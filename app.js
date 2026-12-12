@@ -1,42 +1,77 @@
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import {
+  initializeApp
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 
-// Firebase Configuration
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  onAuthStateChanged,
+  signOut
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
+// =====================================
+// FIREBASE CONFIGURATION
+// =====================================
+
 const firebaseConfig = {
-  apiKey: "AIzaSyC2rGpBiNkmPPqrhjksLS9oS0KGJ3yw6gM",
+  apiKey: "AIzaSyC2rGpBiNkmPPqrhjksLS9oS0KGJ3yw6g",
   authDomain: "grocery-store-255d7.firebaseapp.com",
   projectId: "grocery-store-255d7",
   appId: "1:618150651967:web:2e7bc0ae1e85935f55708a"
 };
 
-// C++ Backend URL
+// =====================================
+// C++ BACKEND
+// =====================================
+
 const API_BASE = "https://grocery-cpp-website.onrender.com";
 
+// =====================================
+// HELPERS
+// =====================================
+
 const $ = id => document.getElementById(id);
-const money = n => new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR"
-}).format(Number(n || 0));
 
-let auth, user = null, products = {}, cart = {};
+const money = n =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR"
+  }).format(Number(n || 0));
 
-function safe(s) {
-  return String(s).replace(/[&<>"']/g, c => ({
+let auth;
+let user = null;
+let products = {};
+let cart = {};
+
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#39;"
-  }[c]));
+  })[c]);
 }
 
-function status(t, ok = false) {
-  $("connection").textContent = t;
+function status(message, ok = false) {
+  $("connection").textContent = message;
   $("connection").classList.toggle("ok", ok);
 }
 
+function showError(message) {
+  $("notice").textContent = message;
+}
+
+// =====================================
+// API CONNECTION
+// =====================================
+
 async function api(path, options = {}) {
+  if (!user) {
+    throw new Error("Please login first.");
+  }
+
   const token = await user.getIdToken();
 
   const response = await fetch(API_BASE + path, {
@@ -48,23 +83,39 @@ async function api(path, options = {}) {
     }
   });
 
-  const data = await response.json().catch(() => ({
-    error: "Invalid server response"
-  }));
+  const responseText = await response.text();
+
+  let data;
+
+  try {
+    data = JSON.parse(responseText);
+  } catch {
+    throw new Error(
+      `Invalid server response. HTTP ${response.status}`
+    );
+  }
 
   if (!response.ok) {
-    throw new Error(data.error || `Server error ${response.status}`);
+    throw new Error(
+      `HTTP ${response.status}: ${
+        data.error || "Backend request failed"
+      }`
+    );
   }
 
   return data;
 }
 
-// PRODUCT DISPLAY WITH IMAGES
+// =====================================
+// PRODUCT DISPLAY
+// =====================================
+
 function renderProducts() {
   const entries = Object.entries(products)
     .sort((a, b) => Number(a[0]) - Number(b[0]));
 
-  $("productCount").textContent = `${entries.length} items`;
+  $("productCount").textContent =
+    `${entries.length} items`;
 
   $("products").innerHTML = entries.map(([id, p]) => {
     const qty = cart[id] || 0;
@@ -74,44 +125,61 @@ function renderProducts() {
       <article class="product">
 
         <img
-          src="${safe(p.imageUrl || '')}"
-          alt="${safe(p.name || 'Product')}"
+          src="${safe(p.imageUrl || "")}"
+          alt="${safe(p.name || "Product")}"
           onerror="this.onerror=null;this.src='https://placehold.co/600x400?text=Image+Unavailable'"
-          style="width:100%;height:160px;object-fit:cover;border-radius:10px;margin-bottom:10px;"
+          style="
+            width:100%;
+            height:160px;
+            object-fit:cover;
+            border-radius:10px;
+            margin-bottom:10px;
+          "
         >
 
         <h3>${safe(p.name || "Product")}</h3>
 
-        <div class="price">${money(p.price)}</div>
+        <div class="price">
+          ${money(p.price)}
+        </div>
 
         <div class="stock">
-          ${stock} in stock${qty ? ` · ${qty} in cart` : ""}
+          ${stock} in stock
+          ${qty ? ` · ${qty} in cart` : ""}
         </div>
 
         <div class="actions">
+
           <button
             class="outline"
             data-act="minus"
-            data-id="${id}"
+            data-id="${safe(id)}"
             ${qty <= 0 ? "disabled" : ""}
           >−</button>
 
           <button
             class="add"
             data-act="plus"
-            data-id="${id}"
+            data-id="${safe(id)}"
             ${qty >= stock ? "disabled" : ""}
           >Add +</button>
+
         </div>
 
       </article>
     `;
-  }).join("") || '<p class="muted">No products available.</p>';
+  }).join("") || `
+    <p class="muted">No products available.</p>
+  `;
 }
 
+// =====================================
 // CART DISPLAY
+// =====================================
+
 function renderCart() {
-  const entries = Object.entries(cart).filter(([, q]) => q > 0);
+  const entries = Object.entries(cart)
+    .filter(([, q]) => q > 0);
 
   $("cart").innerHTML = entries.length
     ? entries.map(([id, q]) => {
@@ -119,31 +187,46 @@ function renderCart() {
 
         return `
           <div class="cartrow">
+
             <div>
               <strong>${safe(p.name || "Product")}</strong>
+
               <small>
-                ${money(p.price)} each · ${money(Number(p.price || 0) * q)}
+                ${money(p.price)} each ·
+                ${money(Number(p.price || 0) * q)}
               </small>
             </div>
 
             <div class="qty">
-              <button data-act="minus" data-id="${id}">−</button>
+
+              <button
+                data-act="minus"
+                data-id="${safe(id)}"
+              >−</button>
+
               <b>${q}</b>
+
               <button
                 data-act="plus"
-                data-id="${id}"
+                data-id="${safe(id)}"
                 ${q >= Number(p.stock || 0) ? "disabled" : ""}
               >+</button>
+
             </div>
+
           </div>
         `;
       }).join("")
     : '<p class="muted">Cart is empty.</p>';
 
-  const count = entries.reduce((s, [, q]) => s + q, 0);
+  const count = entries.reduce(
+    (sum, [, q]) => sum + q,
+    0
+  );
 
   const subtotal = entries.reduce(
-    (s, [id, q]) => s + Number(products[id]?.price || 0) * q,
+    (sum, [id, q]) =>
+      sum + Number(products[id]?.price || 0) * q,
     0
   );
 
@@ -157,11 +240,18 @@ function renderCart() {
   $("checkout").disabled = !entries.length;
 }
 
-// QUANTITY ADJUSTMENT
+// =====================================
+// CART QUANTITY
+// =====================================
+
 function adjust(id, delta) {
   const next = (cart[id] || 0) + delta;
 
-  if (next < 0 || next > Number(products[id]?.stock || 0)) return;
+  if (next < 0) return;
+
+  if (next > Number(products[id]?.stock || 0)) {
+    return;
+  }
 
   if (next === 0) {
     delete cart[id];
@@ -174,20 +264,39 @@ function adjust(id, delta) {
 }
 
 function bindAdjust(host) {
-  host.addEventListener("click", e => {
-    const b = e.target.closest("button[data-act]");
-    if (b) {
-      adjust(b.dataset.id, b.dataset.act === "plus" ? 1 : -1);
-    }
+  host.addEventListener("click", event => {
+    const button = event.target.closest(
+      "button[data-act]"
+    );
+
+    if (!button) return;
+
+    adjust(
+      button.dataset.id,
+      button.dataset.act === "plus" ? 1 : -1
+    );
   });
 }
 
 bindAdjust($("products"));
 bindAdjust($("cart"));
 
+// =====================================
 // LOAD PRODUCTS
+// =====================================
+
 async function loadProducts() {
-  products = await api("/api/products");
+  const data = await api("/api/products");
+
+  products = data.products || data;
+
+  if (
+    !products ||
+    typeof products !== "object" ||
+    Array.isArray(products)
+  ) {
+    throw new Error("Invalid products data received.");
+  }
 
   renderProducts();
   renderCart();
@@ -195,88 +304,142 @@ async function loadProducts() {
   status("C++ backend connected", true);
 }
 
+// =====================================
 // LOAD BILLS
+// =====================================
+
 async function loadBills() {
   const data = await api("/api/bills");
 
   const bills = Object.entries(data || {})
-    .map(([id, b]) => ({ id, ...b }))
-    .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))
+    .map(([id, bill]) => ({
+      id,
+      ...bill
+    }))
+    .sort(
+      (a, b) =>
+        Number(b.timestamp || 0) -
+        Number(a.timestamp || 0)
+    )
     .slice(0, 10);
 
   $("bills").innerHTML = bills.length
     ? bills.map(b => `
         <div class="billrow">
+
           <div>
-            <strong>${safe(b.customerName || "Customer")}</strong>
+            <strong>
+              ${safe(b.customerName || "Customer")}
+            </strong>
+
             <small>
-              ${new Date(Number(b.timestamp || 0) * 1000).toLocaleString("en-IN")}
+              ${new Date(
+                Number(b.timestamp || 0) * 1000
+              ).toLocaleString("en-IN")}
+
               · ${Number(b.totalItems || 0)} items
             </small>
           </div>
 
-          <div class="billamount">${money(b.finalAmount)}</div>
+          <div class="billamount">
+            ${money(b.finalAmount)}
+          </div>
+
         </div>
       `).join("")
     : '<p class="muted">No bills saved yet.</p>';
 }
 
+// =====================================
 // LOGIN
-$("loginForm").addEventListener("submit", async e => {
-  e.preventDefault();
+// =====================================
+
+$("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
   $("loginError").textContent = "";
+
+  const email = $("email").value.trim();
+  const password = $("password").value;
 
   try {
     await signInWithEmailAndPassword(
       auth,
-      $("email").value.trim(),
-      $("password").value
+      email,
+      password
     );
-  } catch (err) {
-    $("loginError").textContent = err.message;
+  } catch (error) {
+    $("loginError").textContent = error.message;
   }
 });
 
+// =====================================
 // LOGOUT
-$("logout").addEventListener("click", () => signOut(auth));
+// =====================================
 
+$("logout").addEventListener("click", async () => {
+  try {
+    await signOut(auth);
+  } catch (error) {
+    showError(error.message);
+  }
+});
+
+// =====================================
 // CLEAR CART
+// =====================================
+
 $("clear").addEventListener("click", () => {
   cart = {};
+
   renderProducts();
   renderCart();
+
   $("notice").textContent = "";
 });
 
+// =====================================
 // CHECKOUT
+// =====================================
+
 $("checkout").addEventListener("click", async () => {
   const customerName = $("customer").value.trim();
 
   if (!customerName) {
-    $("notice").textContent = "Enter customer name first.";
+    showError("Enter customer name first.");
     return;
   }
 
   const items = {};
 
-  Object.entries(cart).forEach(([id, q]) => {
-    if (q > 0) items[id] = q;
+  Object.entries(cart).forEach(([id, qty]) => {
+    if (qty > 0) {
+      items[id] = qty;
+    }
   });
 
   if (!Object.keys(items).length) return;
 
-  $("checkout").disabled = true;
-  $("checkout").textContent = "Processing…";
-  $("notice").textContent = "";
+  const button = $("checkout");
+
+  button.disabled = true;
+  button.textContent = "Processing…";
+
+  showError("");
 
   try {
     const result = await api("/api/checkout", {
       method: "POST",
-      body: JSON.stringify({ customerName, items })
+      body: JSON.stringify({
+        customerName,
+        items
+      })
     });
 
-    $("notice").textContent =
-      `${result.message} Total: ${money(result.bill.finalAmount)}`;
+    showError(
+      `${result.message || "Sale completed!"} ` +
+      `Total: ${money(result.bill?.finalAmount)}`
+    );
 
     cart = {};
     $("customer").value = "";
@@ -284,58 +447,67 @@ $("checkout").addEventListener("click", async () => {
     await loadProducts();
     await loadBills();
 
-  } catch (err) {
-    $("notice").textContent = err.message;
+  } catch (error) {
+    showError(error.message);
+
   } finally {
-    $("checkout").textContent = "Complete sale";
+    button.textContent = "Complete sale";
     renderCart();
   }
 });
 
-// FIREBASE AUTHENTICATION
+// =====================================
+// FIREBASE INITIALIZATION
+// =====================================
+
 try {
-  if (
-    firebaseConfig.apiKey.startsWith("PASTE_") ||
-    firebaseConfig.appId.startsWith("PASTE_") ||
-    API_BASE.includes("YOUR-RENDER")
-  ) {
-    status("Configuration required");
-    $("loginError").textContent =
-      "Add Firebase Web App config and your deployed C++ backend URL in frontend/app.js.";
+  const app = initializeApp(firebaseConfig);
 
-  } else {
-    const app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
+  auth = getAuth(app);
 
-    onAuthStateChanged(auth, async current => {
-      user = current;
+  onAuthStateChanged(auth, async current => {
+    user = current;
 
-      if (current) {
-        $("loginPanel").hidden = true;
-        $("dashboard").hidden = false;
-        $("userEmail").textContent = current.email || "Admin";
+    if (current) {
+      $("loginPanel").hidden = true;
+      $("dashboard").hidden = false;
 
-        status("Connecting…");
+      $("userEmail").textContent =
+        current.email || "Admin";
+
+      status("Connecting…");
+      showError("");
+
+      try {
+        await loadProducts();
 
         try {
-          await loadProducts();
           await loadBills();
-        } catch (err) {
-          status("Backend connection failed");
-          $("notice").textContent = err.message;
+        } catch (error) {
+          showError(
+            "Products loaded, but bills failed: " +
+            error.message
+          );
         }
 
-      } else {
-        $("loginPanel").hidden = false;
-        $("dashboard").hidden = true;
-        status("Signed out");
-        products = {};
-        cart = {};
+      } catch (error) {
+        status("Backend connection failed");
+        showError(error.message);
       }
-    });
-  }
 
-} catch (err) {
+    } else {
+      $("loginPanel").hidden = false;
+      $("dashboard").hidden = true;
+
+      status("Signed out");
+
+      products = {};
+      cart = {};
+    }
+  });
+
+} catch (error) {
   status("Setup error");
-  $("loginError").textContent = err.message;
+
+  $("loginError").textContent = error.message;
 }
