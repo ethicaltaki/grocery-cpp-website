@@ -15,7 +15,7 @@ import {
 // =====================================
 
 const firebaseConfig = {
-  apiKey: "AIzaSyC2rGpBiNkmPPqrhjksLS9oS0KGJ3yw6g",
+  apiKey: "AIzaSyC2rGpBiNkmPPqrhjksLS9oS0KGJ3yw6gM",
   authDomain: "grocery-store-255d7.firebaseapp.com",
   projectId: "grocery-store-255d7",
   appId: "1:618150651967:web:2e7bc0ae1e85935f55708a"
