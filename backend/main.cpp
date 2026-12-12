@@ -9,13 +9,12 @@
 #include <iostream>
 #include <string>
 #include <vector>
-#include <map>
 #include <ctime>
-#include <sstream>
 
 namespace beast = boost::beast;
 namespace http = beast::http;
 namespace net = boost::asio;
+
 using tcp = net::ip::tcp;
 using json = nlohmann::json;
 using namespace std;
@@ -23,7 +22,8 @@ using namespace std;
 static const string DB_URL =
     "https://grocery-store-255d7-default-rtdb.firebaseio.com";
 
-size_t WriteCallback(void* contents, size_t size, size_t nmemb, string* output) {
+size_t WriteCallback(void* contents, size_t size,
+                     size_t nmemb, string* output) {
     output->append(static_cast<char*>(contents), size * nmemb);
     return size * nmemb;
 }
@@ -41,7 +41,6 @@ FirebaseResult firebaseRequest(
     const string& token
 ) {
     FirebaseResult result;
-
     CURL* curl = curl_easy_init();
 
     if (!curl) {
@@ -49,10 +48,16 @@ FirebaseResult firebaseRequest(
         return result;
     }
 
-    string url = DB_URL + path + ".json?auth=" + token;
+    string url = DB_URL + path + ".json";
+
+    if (!token.empty()) {
+        url += "?auth=" + token;
+    }
 
     struct curl_slist* headers = nullptr;
-    headers = curl_slist_append(headers, "Content-Type: application/json");
+    headers = curl_slist_append(
+        headers, "Content-Type: application/json"
+    );
 
     curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
@@ -62,14 +67,16 @@ FirebaseResult firebaseRequest(
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 
-    if (method == "PUT" || method == "POST" || method == "PATCH") {
+    if (method == "PUT" || method == "POST" ||
+        method == "PATCH") {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, body.size());
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE,
+                         static_cast<long>(body.size()));
     }
 
     CURLcode code = curl_easy_perform(curl);
-
-    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &result.status);
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE,
+                      &result.status);
 
     if (code != CURLE_OK) {
         result.error = curl_easy_strerror(code);
@@ -81,7 +88,9 @@ FirebaseResult firebaseRequest(
     return result;
 }
 
-string bearerToken(const http::request<http::string_body>& req) {
+string bearerToken(
+    const http::request<http::string_body>& req
+) {
     auto it = req.find(http::field::authorization);
 
     if (it == req.end()) return "";
@@ -107,10 +116,13 @@ http::response<http::string_body> makeResponse(
     http::response<http::string_body> res{status, version};
 
     res.set(http::field::server, "GroceryCppBackend");
-    res.set(http::field::content_type, "application/json; charset=utf-8");
+    res.set(http::field::content_type,
+            "application/json; charset=utf-8");
     res.set(http::field::access_control_allow_origin, "*");
-    res.set(http::field::access_control_allow_headers, "Authorization, Content-Type");
-    res.set(http::field::access_control_allow_methods, "GET, POST, OPTIONS");
+    res.set(http::field::access_control_allow_headers,
+            "Authorization, Content-Type");
+    res.set(http::field::access_control_allow_methods,
+            "GET, POST, OPTIONS");
 
     res.keep_alive(keepAlive);
     res.body() = payload.dump();
@@ -125,32 +137,30 @@ http::response<http::string_body> handleRequest(
     const unsigned version = req.version();
     const string target(req.target());
 
-    // FIXED CORS OPTIONS RESPONSE
+    cout << "REQUEST RECEIVED: "
+         << req.method_string() << " "
+         << target << endl;
+
+    // CORS PREFLIGHT
     if (req.method() == http::verb::options) {
-        http::response<http::string_body> res{
-            http::status::ok, version
-        };
-
-        res.set(http::field::server, "GroceryCppBackend");
-        res.set(http::field::content_type, "application/json; charset=utf-8");
-        res.set(http::field::access_control_allow_origin, "*");
-        res.set(http::field::access_control_allow_headers, "Authorization, Content-Type");
-        res.set(http::field::access_control_allow_methods, "GET, POST, OPTIONS");
-
-        res.keep_alive(req.keep_alive());
-        res.body() = "{}";
-        res.prepare_payload();
-
-        return res;
+        return makeResponse(
+            http::status::ok,
+            json::object(),
+            version,
+            req.keep_alive()
+        );
     }
 
-    // HEALTH CHECK
-    if (req.method() == http::verb::get && target == "/health") {
+    // PUBLIC HEALTH CHECK - NO FIREBASE LOGIN REQUIRED
+    if (req.method() == http::verb::get &&
+        target == "/health") {
+
         return makeResponse(
             http::status::ok,
             json{
                 {"status", "ok"},
-                {"service", "grocery-cpp-backend"}
+                {"service", "grocery-cpp-backend"},
+                {"build", "66af389-health-fix"}
             },
             version,
             req.keep_alive()
@@ -163,26 +173,40 @@ http::response<http::string_body> handleRequest(
     if (token.empty()) {
         return makeResponse(
             http::status::unauthorized,
-            errorJson("Firebase login required. Sign in on the website first."),
+            errorJson(
+                "Firebase login required. Sign in on the website first."
+            ),
             version,
             req.keep_alive()
         );
     }
 
-    // LOAD PRODUCTS
-    if (req.method() == http::verb::get && target == "/api/products") {
-        auto result = firebaseRequest("GET", "/products", "", token);
+    // GET PRODUCTS
+    if (req.method() == http::verb::get &&
+        target == "/api/products") {
 
-        if (result.status < 200 || result.status >= 300 || result.body.empty()) {
+        auto result = firebaseRequest(
+            "GET", "/products", "", token
+        );
+
+        if (result.status < 200 ||
+            result.status >= 300 ||
+            result.body.empty()) {
+
             return makeResponse(
                 http::status::bad_gateway,
-                errorJson(result.error.empty() ? result.body : result.error),
+                errorJson(
+                    result.error.empty()
+                    ? result.body : result.error
+                ),
                 version,
                 req.keep_alive()
             );
         }
 
-        json products = json::parse(result.body, nullptr, false);
+        json products = json::parse(
+            result.body, nullptr, false
+        );
 
         if (products.is_discarded() || products.is_null()) {
             products = json::object();
@@ -192,8 +216,13 @@ http::response<http::string_body> handleRequest(
                 "Dal", "Salt", "Tea", "Soap"
             };
 
-            const int prices[] = {60, 45, 30, 120, 40, 100, 20, 150, 35};
-            const int stocks[] = {100, 50, 80, 40, 100, 60, 70, 30, 50};
+            const int prices[] = {
+                60, 45, 30, 120, 40, 100, 20, 150, 35
+            };
+
+            const int stocks[] = {
+                100, 50, 80, 40, 100, 60, 70, 30, 50
+            };
 
             for (int i = 0; i < 9; ++i) {
                 products[to_string(i + 1)] = {
@@ -204,23 +233,26 @@ http::response<http::string_body> handleRequest(
             }
 
             auto saved = firebaseRequest(
-                "PUT",
-                "/products",
-                products.dump(),
-                token
+                "PUT", "/products",
+                products.dump(), token
             );
 
-            if (saved.status < 200 || saved.status >= 300) {
+            if (saved.status < 200 ||
+                saved.status >= 300) {
+
                 return makeResponse(
                     http::status::bad_gateway,
-                    errorJson("Could not initialize products: " + saved.body),
+                    errorJson(
+                        "Could not initialize products: " +
+                        saved.body
+                    ),
                     version,
                     req.keep_alive()
                 );
             }
         }
 
-        // imageUrl is preserved in the complete Firebase product JSON
+        // Original Firebase data, including imageUrl, is returned.
         return makeResponse(
             http::status::ok,
             products,
@@ -229,20 +261,31 @@ http::response<http::string_body> handleRequest(
         );
     }
 
-    // LOAD BILLS
-    if (req.method() == http::verb::get && target == "/api/bills") {
-        auto result = firebaseRequest("GET", "/bills", "", token);
+    // GET BILLS
+    if (req.method() == http::verb::get &&
+        target == "/api/bills") {
 
-        if (result.status < 200 || result.status >= 300) {
+        auto result = firebaseRequest(
+            "GET", "/bills", "", token
+        );
+
+        if (result.status < 200 ||
+            result.status >= 300) {
+
             return makeResponse(
                 http::status::bad_gateway,
-                errorJson(result.error.empty() ? result.body : result.error),
+                errorJson(
+                    result.error.empty()
+                    ? result.body : result.error
+                ),
                 version,
                 req.keep_alive()
             );
         }
 
-        json bills = json::parse(result.body, nullptr, false);
+        json bills = json::parse(
+            result.body, nullptr, false
+        );
 
         if (bills.is_discarded() || bills.is_null()) {
             bills = json::object();
@@ -257,10 +300,16 @@ http::response<http::string_body> handleRequest(
     }
 
     // CHECKOUT
-    if (req.method() == http::verb::post && target == "/api/checkout") {
-        json input = json::parse(req.body(), nullptr, false);
+    if (req.method() == http::verb::post &&
+        target == "/api/checkout") {
 
-        if (input.is_discarded() || !input.is_object()) {
+        json input = json::parse(
+            req.body(), nullptr, false
+        );
+
+        if (input.is_discarded() ||
+            !input.is_object()) {
+
             return makeResponse(
                 http::status::bad_request,
                 errorJson("Invalid JSON request."),
@@ -269,7 +318,8 @@ http::response<http::string_body> handleRequest(
             );
         }
 
-        string customerName = input.value("customerName", "");
+        string customerName =
+            input.value("customerName", "");
 
         if (customerName.empty() ||
             !input.contains("items") ||
@@ -277,26 +327,39 @@ http::response<http::string_body> handleRequest(
 
             return makeResponse(
                 http::status::bad_request,
-                errorJson("Customer name and cart items are required."),
+                errorJson(
+                    "Customer name and cart items are required."
+                ),
                 version,
                 req.keep_alive()
             );
         }
 
-        auto loaded = firebaseRequest("GET", "/products", "", token);
+        auto loaded = firebaseRequest(
+            "GET", "/products", "", token
+        );
 
-        if (loaded.status < 200 || loaded.status >= 300) {
+        if (loaded.status < 200 ||
+            loaded.status >= 300) {
+
             return makeResponse(
                 http::status::bad_gateway,
-                errorJson("Could not load inventory: " + loaded.body),
+                errorJson(
+                    "Could not load inventory: " +
+                    loaded.body
+                ),
                 version,
                 req.keep_alive()
             );
         }
 
-        json products = json::parse(loaded.body, nullptr, false);
+        json products = json::parse(
+            loaded.body, nullptr, false
+        );
 
-        if (products.is_discarded() || !products.is_object()) {
+        if (products.is_discarded() ||
+            !products.is_object()) {
+
             return makeResponse(
                 http::status::bad_gateway,
                 errorJson("Product inventory is missing or invalid."),
@@ -306,7 +369,6 @@ http::response<http::string_body> handleRequest(
         }
 
         json billItems = json::object();
-
         vector<pair<string, int>> ordered;
 
         double subtotal = 0.0;
@@ -316,7 +378,6 @@ http::response<http::string_body> handleRequest(
              it != input["items"].end(); ++it) {
 
             string id = it.key();
-
             int quantity = 0;
 
             try {
@@ -346,7 +407,9 @@ http::response<http::string_body> handleRequest(
             int stock = products[id].value("stock", 0);
             int price = products[id].value("price", 0);
 
-            string name = products[id].value("name", "Product " + id);
+            string name = products[id].value(
+                "name", "Product " + id
+            );
 
             if (quantity > stock) {
                 return makeResponse(
@@ -368,7 +431,9 @@ http::response<http::string_body> handleRequest(
 
             ordered.push_back({id, quantity});
 
-            subtotal += static_cast<double>(quantity) * price;
+            subtotal +=
+                static_cast<double>(quantity) * price;
+
             totalItems += quantity;
         }
 
@@ -381,14 +446,18 @@ http::response<http::string_body> handleRequest(
             );
         }
 
-        // GST CALCULATION
+        // TAX CALCULATION
         const double gstRate = 5.0;
         const double cstRate = 0.0;
 
-        const double gstAmount = subtotal * gstRate / 100.0;
-        const double cstAmount = subtotal * cstRate / 100.0;
+        const double gstAmount =
+            subtotal * gstRate / 100.0;
 
-        const double finalAmount = subtotal + gstAmount + cstAmount;
+        const double cstAmount =
+            subtotal * cstRate / 100.0;
+
+        const double finalAmount =
+            subtotal + gstAmount + cstAmount;
 
         // UPDATE STOCK
         vector<pair<string, int>> stockChanged;
@@ -397,7 +466,8 @@ http::response<http::string_body> handleRequest(
             string id = item.first;
             int qty = item.second;
 
-            int newStock = products[id].value("stock", 0) - qty;
+            int newStock =
+                products[id].value("stock", 0) - qty;
 
             json patch = {
                 {"stock", newStock}
@@ -410,13 +480,15 @@ http::response<http::string_body> handleRequest(
                 token
             );
 
-            if (updated.status < 200 || updated.status >= 300) {
+            if (updated.status < 200 ||
+                updated.status >= 300) {
 
-                // ROLLBACK STOCK
+                // ROLLBACK
                 for (auto rit = stockChanged.rbegin();
                      rit != stockChanged.rend(); ++rit) {
 
-                    int restore = products[rit->first].value("stock", 0);
+                    int restore =
+                        products[rit->first].value("stock", 0);
 
                     firebaseRequest(
                         "PATCH",
@@ -428,7 +500,10 @@ http::response<http::string_body> handleRequest(
 
                 return makeResponse(
                     http::status::bad_gateway,
-                    errorJson("Stock update failed: " + updated.body),
+                    errorJson(
+                        "Stock update failed: " +
+                        updated.body
+                    ),
                     version,
                     req.keep_alive()
                 );
@@ -448,7 +523,8 @@ http::response<http::string_body> handleRequest(
             {"cstRate", cstRate},
             {"cstAmount", cstAmount},
             {"finalAmount", finalAmount},
-            {"timestamp", static_cast<long long>(time(nullptr))}
+            {"timestamp",
+             static_cast<long long>(time(nullptr))}
         };
 
         auto saved = firebaseRequest(
@@ -458,13 +534,15 @@ http::response<http::string_body> handleRequest(
             token
         );
 
-        if (saved.status < 200 || saved.status >= 300) {
+        if (saved.status < 200 ||
+            saved.status >= 300) {
 
             // ROLLBACK STOCK
             for (auto rit = stockChanged.rbegin();
                  rit != stockChanged.rend(); ++rit) {
 
-                int restore = products[rit->first].value("stock", 0);
+                int restore =
+                    products[rit->first].value("stock", 0);
 
                 firebaseRequest(
                     "PATCH",
@@ -476,21 +554,28 @@ http::response<http::string_body> handleRequest(
 
             return makeResponse(
                 http::status::bad_gateway,
-                errorJson("Bill save failed; stock rollback was attempted: " + saved.body),
+                errorJson(
+                    "Bill save failed; stock rollback was attempted: " +
+                    saved.body
+                ),
                 version,
                 req.keep_alive()
             );
         }
 
-        json result = {
+        json billId = json::parse(
+            saved.body, nullptr, false
+        );
+
+        json response = {
             {"message", "Bill saved successfully."},
             {"bill", bill},
-            {"billId", json::parse(saved.body, nullptr, false)}
+            {"billId", billId}
         };
 
         return makeResponse(
             http::status::ok,
-            result,
+            response,
             version,
             req.keep_alive()
         );
@@ -509,11 +594,12 @@ int main() {
     curl_global_init(CURL_GLOBAL_DEFAULT);
 
     try {
-        const char* portEnv = std::getenv("PORT");
+        const char* portEnv = getenv("PORT");
 
-        unsigned short port = static_cast<unsigned short>(
-            portEnv ? std::stoi(portEnv) : 8080
-        );
+        unsigned short port =
+            static_cast<unsigned short>(
+                portEnv ? stoi(portEnv) : 8080
+            );
 
         net::io_context ioc{1};
 
@@ -547,7 +633,6 @@ int main() {
                 }
 
                 auto res = handleRequest(req);
-
                 bool keepAlive = res.keep_alive();
 
                 http::write(socket, res, ec);
@@ -565,16 +650,14 @@ int main() {
             );
         }
     }
-    catch (const std::exception& e) {
+    catch (const exception& e) {
         cerr << "Fatal server error: "
              << e.what() << endl;
 
         curl_global_cleanup();
-
         return 1;
     }
 
     curl_global_cleanup();
-
     return 0;
 }
