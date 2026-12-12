@@ -10,7 +10,7 @@ const firebaseConfig = {
 };
 
 // Paste the public HTTPS URL of your deployed C++ backend here.
-const API_BASE = "https://dashboard.render.com/web/srv-dcer7ltg1s2s738en0eg";
+const API_BASE = "https://grocery-cpp-website.onrender.com";
 
 const $ = id => document.getElementById(id);
 const money = n => new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR"}).format(Number(n||0));
