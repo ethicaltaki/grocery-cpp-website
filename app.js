@@ -3,14 +3,14 @@ import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from
 
 // Firebase Console -> Project settings -> General -> Your apps -> Web app config.
 const firebaseConfig = {
-  apiKey: "PASTE_FIREBASE_API_KEY_HERE",
+  apiKey: "AIzaSyC2rGpBiNkmPPqrhjksLS9oS0KGJ3yw6gM",
   authDomain: "grocery-store-255d7.firebaseapp.com",
   projectId: "grocery-store-255d7",
-  appId: "PASTE_FIREBASE_APP_ID_HERE"
+  appId: "1:618150651967:web:2e7bc0ae1e85935f55708a"
 };
 
 // Paste the public HTTPS URL of your deployed C++ backend here.
-const API_BASE = "https://YOUR-RENDER-SERVICE.onrender.com";
+const API_BASE = "https://dashboard.render.com/web/srv-dcer7ltg1s2s738en0eg";
 
 const $ = id => document.getElementById(id);
 const money = n => new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR"}).format(Number(n||0));
