@@ -39,7 +39,7 @@ const money = n =>
     currency: "INR"
   }).format(Number(n || 0));
 
-let auth;
+let auth = null;
 let user = null;
 let products = {};
 let cart = {};
@@ -68,19 +68,32 @@ function showError(message) {
 // =====================================
 
 async function api(path, options = {}) {
-  if (!user) {
-    throw new Error("Please login first.");
+
+  const currentUser = auth?.currentUser;
+
+  if (!currentUser) {
+    throw new Error("Firebase user is not logged in.");
   }
 
-  const token = await user.getIdToken();
+  // Force refresh Firebase ID token
+  const token = await currentUser.getIdToken(true);
+
+  if (!token) {
+    throw new Error("Firebase ID token was not generated.");
+  }
+
+  console.log("API REQUEST:", path);
+  console.log("FIREBASE TOKEN AVAILABLE:", !!token);
+
+  const headers = new Headers(options.headers || {});
+
+  headers.set("Content-Type", "application/json");
+  headers.set("Authorization", "Bearer " + token);
 
   const response = await fetch(API_BASE + path, {
     ...options,
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer " + token,
-      ...(options.headers || {})
-    }
+    headers,
+    cache: "no-store"
   });
 
   const responseText = await response.text();
@@ -91,7 +104,7 @@ async function api(path, options = {}) {
     data = JSON.parse(responseText);
   } catch {
     throw new Error(
-      `Invalid server response. HTTP ${response.status}`
+      `Invalid backend response. HTTP ${response.status}`
     );
   }
 
@@ -111,6 +124,7 @@ async function api(path, options = {}) {
 // =====================================
 
 function renderProducts() {
+
   const entries = Object.entries(products)
     .sort((a, b) => Number(a[0]) - Number(b[0]));
 
@@ -118,6 +132,7 @@ function renderProducts() {
     `${entries.length} items`;
 
   $("products").innerHTML = entries.map(([id, p]) => {
+
     const qty = cart[id] || 0;
     const stock = Number(p.stock || 0);
 
@@ -168,6 +183,7 @@ function renderProducts() {
 
       </article>
     `;
+
   }).join("") || `
     <p class="muted">No products available.</p>
   `;
@@ -178,11 +194,14 @@ function renderProducts() {
 // =====================================
 
 function renderCart() {
+
   const entries = Object.entries(cart)
     .filter(([, q]) => q > 0);
 
   $("cart").innerHTML = entries.length
+
     ? entries.map(([id, q]) => {
+
         const p = products[id] || {};
 
         return `
@@ -216,7 +235,9 @@ function renderCart() {
 
           </div>
         `;
+
       }).join("")
+
     : '<p class="muted">Cart is empty.</p>';
 
   const count = entries.reduce(
@@ -245,6 +266,7 @@ function renderCart() {
 // =====================================
 
 function adjust(id, delta) {
+
   const next = (cart[id] || 0) + delta;
 
   if (next < 0) return;
@@ -264,7 +286,9 @@ function adjust(id, delta) {
 }
 
 function bindAdjust(host) {
+
   host.addEventListener("click", event => {
+
     const button = event.target.closest(
       "button[data-act]"
     );
@@ -275,6 +299,7 @@ function bindAdjust(host) {
       button.dataset.id,
       button.dataset.act === "plus" ? 1 : -1
     );
+
   });
 }
 
@@ -286,6 +311,7 @@ bindAdjust($("cart"));
 // =====================================
 
 async function loadProducts() {
+
   const data = await api("/api/products");
 
   products = data.products || data;
@@ -309,6 +335,7 @@ async function loadProducts() {
 // =====================================
 
 async function loadBills() {
+
   const data = await api("/api/bills");
 
   const bills = Object.entries(data || {})
@@ -324,6 +351,7 @@ async function loadBills() {
     .slice(0, 10);
 
   $("bills").innerHTML = bills.length
+
     ? bills.map(b => `
         <div class="billrow">
 
@@ -347,6 +375,7 @@ async function loadBills() {
 
         </div>
       `).join("")
+
     : '<p class="muted">No bills saved yet.</p>';
 }
 
@@ -355,6 +384,7 @@ async function loadBills() {
 // =====================================
 
 $("loginForm").addEventListener("submit", async event => {
+
   event.preventDefault();
 
   $("loginError").textContent = "";
@@ -363,14 +393,23 @@ $("loginForm").addEventListener("submit", async event => {
   const password = $("password").value;
 
   try {
-    await signInWithEmailAndPassword(
+
+    const result = await signInWithEmailAndPassword(
       auth,
       email,
       password
     );
+
+    console.log("FIREBASE LOGIN SUCCESS:", result.user.email);
+
   } catch (error) {
+
+    console.error("FIREBASE LOGIN ERROR:", error);
+
     $("loginError").textContent = error.message;
+
   }
+
 });
 
 // =====================================
@@ -378,11 +417,17 @@ $("loginForm").addEventListener("submit", async event => {
 // =====================================
 
 $("logout").addEventListener("click", async () => {
+
   try {
+
     await signOut(auth);
+
   } catch (error) {
+
     showError(error.message);
+
   }
+
 });
 
 // =====================================
@@ -390,12 +435,14 @@ $("logout").addEventListener("click", async () => {
 // =====================================
 
 $("clear").addEventListener("click", () => {
+
   cart = {};
 
   renderProducts();
   renderCart();
 
   $("notice").textContent = "";
+
 });
 
 // =====================================
@@ -403,6 +450,7 @@ $("clear").addEventListener("click", () => {
 // =====================================
 
 $("checkout").addEventListener("click", async () => {
+
   const customerName = $("customer").value.trim();
 
   if (!customerName) {
@@ -413,9 +461,11 @@ $("checkout").addEventListener("click", async () => {
   const items = {};
 
   Object.entries(cart).forEach(([id, qty]) => {
+
     if (qty > 0) {
       items[id] = qty;
     }
+
   });
 
   if (!Object.keys(items).length) return;
@@ -428,6 +478,7 @@ $("checkout").addEventListener("click", async () => {
   showError("");
 
   try {
+
     const result = await api("/api/checkout", {
       method: "POST",
       body: JSON.stringify({
@@ -448,12 +499,17 @@ $("checkout").addEventListener("click", async () => {
     await loadBills();
 
   } catch (error) {
+
+    console.error("CHECKOUT ERROR:", error);
     showError(error.message);
 
   } finally {
+
     button.textContent = "Complete sale";
     renderCart();
+
   }
+
 });
 
 // =====================================
@@ -461,41 +517,56 @@ $("checkout").addEventListener("click", async () => {
 // =====================================
 
 try {
+
   const app = initializeApp(firebaseConfig);
 
   auth = getAuth(app);
 
   onAuthStateChanged(auth, async current => {
+
     user = current;
 
     if (current) {
+
       $("loginPanel").hidden = true;
       $("dashboard").hidden = false;
 
       $("userEmail").textContent =
         current.email || "Admin";
 
-      status("Connecting…");
+      status("Connecting...");
       showError("");
 
       try {
+
         await loadProducts();
 
         try {
+
           await loadBills();
+
         } catch (error) {
+
+          console.error("BILLS ERROR:", error);
+
           showError(
             "Products loaded, but bills failed: " +
             error.message
           );
+
         }
 
       } catch (error) {
+
+        console.error("BACKEND CONNECTION ERROR:", error);
+
         status("Backend connection failed");
         showError(error.message);
+
       }
 
     } else {
+
       $("loginPanel").hidden = false;
       $("dashboard").hidden = true;
 
@@ -503,11 +574,16 @@ try {
 
       products = {};
       cart = {};
+
     }
+
   });
 
 } catch (error) {
-  status("Setup error");
 
+  console.error("FIREBASE SETUP ERROR:", error);
+
+  status("Setup error");
   $("loginError").textContent = error.message;
+
 }
